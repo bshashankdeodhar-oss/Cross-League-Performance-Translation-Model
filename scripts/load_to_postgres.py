@@ -11,6 +11,7 @@ Populates all 8 tables defined in TransferPred_Schema.sql and db/models.py:
   8. ScenarioSimulation
 """
 
+import os
 import sys
 from pathlib import Path
 import pandas as pd
@@ -20,7 +21,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from db.session import engine, SessionLocal, Base
-from db.models import League, Team, User, Player, PlayerStats, PlayerStyleProfile
+from db.models import Club, League, Team, User, Player, PlayerStats, PlayerStyleProfile
 from api.auth import hash_password
 from src.utils import load_config, resolve_path
 
@@ -110,13 +111,22 @@ def load_dataset_to_db():
             ("viewer", "viewer123", "viewer"),
             ("admin", "admin123", "admin"),
         ]
+        if os.getenv("ENABLE_DEMO_ACCOUNTS") != "true":
+            default_users = []
+        demo_club = None
+        if default_users:
+            demo_club = session.query(Club).filter(Club.name == "Demo").first()
+            if demo_club is None:
+                demo_club = Club(name="Demo")
+                session.add(demo_club)
+                session.flush()
         for uname, pwd, role in default_users:
             u = session.query(User).filter(User.username == uname).first()
             if not u:
-                u = User(username=uname, hashed_password=hash_password(pwd), role=role)
+                u = User(username=uname, hashed_password=hash_password(pwd), role=role, club_id=demo_club.club_id)
                 session.add(u)
         session.flush()
-        print("Seeded default users (admin, viewer).")
+        print(f"Demo accounts enabled: {bool(default_users)}")
 
         # ── 4. Seed Players, Stats, and Style Profiles ────────────────────────
         players_to_insert = []

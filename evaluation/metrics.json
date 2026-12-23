@@ -1,66 +1,163 @@
 {
-  "goals_p90": {
-    "lgbm": {
-      "mae": 0.0469,
-      "rmse": 0.0645
-    },
-    "mlp": {
-      "mae": 0.0672,
-      "rmse": 0.0991
-    },
-    "bayesian": {
-      "mae": 0.0801,
-      "rmse": 0.1159
-    },
-    "backtest_mae": 0.0545,
-    "backtest_n": 550
+  "protocol": "chronological_player_disjoint_v1",
+  "serving_model_validated": false,
+  "data_sha256": "e60f20c6ce219a3d4fde0e01eebeea35b1fc95106be571dc538f7076fb6ae4b0",
+  "random_state": 42,
+  "configuration": {
+    "transfer_data": "data_T5/cross_league_transfers_2018_2024.csv",
+    "holdout_seasons": 2,
+    "min_train_pairs": 50,
+    "min_test_pairs": 30
   },
-  "assists_p90": {
-    "lgbm": {
-      "mae": 0.033,
-      "rmse": 0.0444
-    },
-    "mlp": {
-      "mae": 0.0448,
-      "rmse": 0.0626
-    },
-    "bayesian": {
-      "mae": 0.0499,
-      "rmse": 0.0698
-    },
-    "backtest_mae": 0.0333,
-    "backtest_n": 550
+  "package_versions": {
+    "scikit-learn": "1.8.0",
+    "pandas": "3.0.1",
+    "numpy": "2.4.2"
   },
-  "xg_p90": {
-    "lgbm": {
-      "mae": 0.0323,
-      "rmse": 0.0456
+  "features": [
+    "age_src",
+    "minutes_src",
+    "goals_p90_src",
+    "assists_p90_src",
+    "xg_p90_src",
+    "xag_p90_src",
+    "prog_passes_p90_src",
+    "prog_carries_p90_src",
+    "touches_p90_src",
+    "position",
+    "league_src",
+    "league_tgt"
+  ],
+  "limitations": [
+    "Annual season boundaries approximate decision dates; exact transfer timestamps unavailable.",
+    "Evaluation is conditional on inclusion in the transfer-pair dataset; low-minute failures may be missing.",
+    "Candidate models differ from current serving models; do not use these metrics to certify serving predictions."
+  ],
+  "folds": [
+    {
+      "test_season": "2024-2025",
+      "train_pairs": 754,
+      "test_pairs": 137,
+      "latest_training_target_year": 2023,
+      "player_overlap": 0,
+      "regression": {
+        "goals_p90": {
+          "n": 137,
+          "candidate": {
+            "mae": 0.09316825111975613,
+            "rmse": 0.1415109625342148
+          },
+          "carry_forward": {
+            "mae": 0.10414080339771474,
+            "rmse": 0.1454421432377411
+          },
+          "league_adjusted": {
+            "mae": 0.10286657573842274,
+            "rmse": 0.14622766253801314
+          }
+        },
+        "assists_p90": {
+          "n": 137,
+          "candidate": {
+            "mae": 0.06832458672110955,
+            "rmse": 0.09245746144511072
+          },
+          "carry_forward": {
+            "mae": 0.07667779037742159,
+            "rmse": 0.111328620966399
+          },
+          "league_adjusted": {
+            "mae": 0.07398878777360027,
+            "rmse": 0.10771998606205435
+          }
+        },
+        "xg_p90": {
+          "n": 137,
+          "candidate": {
+            "mae": 0.06314709344106859,
+            "rmse": 0.1005236899709887
+          },
+          "carry_forward": {
+            "mae": 0.06452194451566656,
+            "rmse": 0.10292595056349499
+          },
+          "league_adjusted": {
+            "mae": 0.06599537864361013,
+            "rmse": 0.10594192196465406
+          }
+        },
+        "xag_p90": {
+          "n": 137,
+          "candidate": {
+            "mae": 0.045819421439877786,
+            "rmse": 0.06086308812815442
+          },
+          "carry_forward": {
+            "mae": 0.04358407831183315,
+            "rmse": 0.0637241970163552
+          },
+          "league_adjusted": {
+            "mae": 0.042192791939905376,
+            "rmse": 0.060373940196119746
+          }
+        },
+        "prog_passes_p90": {
+          "n": 137,
+          "candidate": {
+            "mae": 0.9776511074810753,
+            "rmse": 1.2413471938864957
+          },
+          "carry_forward": {
+            "mae": 1.109847209735047,
+            "rmse": 1.4986463277606203
+          },
+          "league_adjusted": {
+            "mae": 1.0060904647501479,
+            "rmse": 1.4024545876396943
+          }
+        },
+        "prog_carries_p90": {
+          "n": 115,
+          "candidate": {
+            "mae": 1.4121211644056262,
+            "rmse": 1.752955064858413
+          },
+          "carry_forward": {
+            "mae": 1.3677468195025926,
+            "rmse": 1.766372592341151
+          },
+          "league_adjusted": {
+            "mae": 1.3508784356347476,
+            "rmse": 1.747768989345031
+          }
+        }
+      },
+      "classification": {
+        "adaptation": {
+          "n": 137,
+          "positive_count": 75,
+          "roc_auc": 0.6000000000000001,
+          "brier": 0.2508696388514834,
+          "prevalence_baseline_brier": 0.2510355941166432
+        },
+        "risk": {
+          "n": 137,
+          "positive_count": 17,
+          "roc_auc": 0.6583333333333334,
+          "brier": 0.104354400540359,
+          "prevalence_baseline_brier": 0.10870031558151168
+        }
+      }
     },
-    "mlp": {
-      "mae": 0.0482,
-      "rmse": 0.0711
-    },
-    "bayesian": {
-      "mae": 0.062,
-      "rmse": 0.0894
-    },
-    "backtest_mae": 0.0359,
-    "backtest_n": 550
-  },
-  "xag_p90": {
-    "lgbm": {
-      "mae": 0.013,
-      "rmse": 0.0181
-    },
-    "mlp": {
-      "mae": 0.0179,
-      "rmse": 0.0256
-    },
-    "bayesian": {
-      "mae": 0.0237,
-      "rmse": 0.034
-    },
-    "backtest_mae": 0.0127,
-    "backtest_n": 550
-  }
+    {
+      "test_season": "2025-2026",
+      "train_pairs": 954,
+      "test_pairs": 1,
+      "latest_training_target_year": 2024,
+      "player_overlap": 0,
+      "regression": {},
+      "classification": {},
+      "status": "insufficient_test_pairs"
+    }
+  ]
 }

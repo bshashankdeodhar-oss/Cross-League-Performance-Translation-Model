@@ -5,7 +5,7 @@ Tests database-backed /players and /leagues endpoints.
 
 import os
 # Ensure SQLite is used for unit tests
-os.environ["DATABASE_URL"] = "sqlite:///./test_api.db"
+# DATABASE_URL is isolated by conftest.py before application imports.
 
 import pytest
 from unittest.mock import patch, MagicMock
@@ -25,11 +25,6 @@ def setup_test_db():
     load_dataset_to_db()
     yield
     Base.metadata.drop_all(bind=engine)
-    if os.path.exists("test_api.db"):
-        try:
-            os.remove("test_api.db")
-        except OSError:
-            pass
 
 
 def test_health():
@@ -197,7 +192,9 @@ def test_predict_with_target_team():
     assert data["player"] == "Florian Wirtz"
     assert data["target_team"] == "Manchester City"
     assert "target_team_strength_ratio" in data
-    assert data["target_team_strength_ratio"] is not None
+    assert data["target_team_strength_ratio"] is None  # No qualified club-effect model
+    assert data["model_release_id"].startswith("transfer-")
+    assert data["validation_scope"] == "retrospective_limited_pilot"
 
 
 def test_admin_retrain_forbidden_for_viewer():

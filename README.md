@@ -1,5 +1,9 @@
 # TransferWorth: Cross-League Performance Translation Model (CLPTM)
 
+> Pilot hardening: follow [docs/PILOT_READINESS.md](docs/PILOT_READINESS.md) for required secrets, database migrations, club accounts, and evaluation. Historical scores and demo credentials below are archival; they do not describe current authentication defaults. The qualified serving release has a separate retrospective validation manifest and supports only outputs that pass its gates.
+
+Managed hosting preparation: [Render/PostgreSQL deployment guide](deploy/README.md), with an HTTPS provider URL and no customer or custom domain required.
+
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com/)
 [![LightGBM](https://img.shields.io/badge/LightGBM-4.3+-brightgreen.svg)](https://lightgbm.readthedocs.io/)
@@ -7,7 +11,7 @@
 [![Tests](https://img.shields.io/badge/Tests-15%2F15%20Passed-success.svg)](file:///tests/test_api.py)
 [![License](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
 
-An advanced, production-grade machine learning system that translates and projects a professional football player's performance when transferring between European leagues and clubs.
+A research-stage machine learning system that translates and projects a professional football player's performance when transferring between European leagues and clubs.
 
 ---
 

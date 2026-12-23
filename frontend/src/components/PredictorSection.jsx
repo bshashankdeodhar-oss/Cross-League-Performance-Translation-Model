@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  autoAuthenticate,
   fetchLeagues,
   fetchTeams,
   searchPlayers,
   predictTransfer
 } from '../api/client';
 import { simulatePrediction } from '../data/mockData';
+import { formatApiError, getOfflineTeams } from '../api/predictionUtils';
 import { getTeamCrest, getTeamLeague, LEAGUE_DEFAULT_TEAMS } from '../data/teamCrestMap';
 
 export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
@@ -16,6 +16,7 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
   const [sourceLeague, setSourceLeague] = useState('Bundesliga');
   const [targetLeague, setTargetLeague] = useState('La Liga');
   const [targetTeam, setTargetTeam] = useState('Real Madrid');
+  const [sourceSeason, setSourceSeason] = useState('');
   const [sourceTeam, setSourceTeam] = useState('RB Leipzig');
 
   const [searchResults, setSearchResults] = useState([]);
@@ -27,6 +28,14 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
   const [inferenceSource, setInferenceSource] = useState('connecting...');
 
   const searchTimerRef = useRef(null);
+  const searchRequestRef = useRef(0);
+  const inferenceRequestRef = useRef(0);
+
+  useEffect(() => () => {
+    clearTimeout(searchTimerRef.current);
+    searchRequestRef.current += 1;
+    inferenceRequestRef.current += 1;
+  }, []);
 
   // Sync when an external transfer is selected (e.g. from 2026/2027 Test Transfers tab)
   useEffect(() => {
@@ -48,10 +57,8 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
     }
   }, [selectedTransfer]);
 
-  // Authenticate and load leagues on mount
+  // The API client authenticates before loading protected reference data.
   useEffect(() => {
-    autoAuthenticate().catch(() => {});
-
     fetchLeagues()
       .then((data) => {
         if (data && Object.keys(data).length > 0) {
@@ -74,37 +81,41 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
   // Fetch teams whenever targetLeague changes
   useEffect(() => {
     if (!targetLeague) return;
+    let active = true;
+    const updateTeams = (data) => {
+      if (!active) return;
+      setTeams(data);
+      setTargetTeam((current) => data.some((t) => t.team === current) ? current : (data[0]?.team || ''));
+    };
+    setTeams([]);
     fetchTeams(targetLeague)
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setTeams(data);
-          if (!data.some((t) => t.team === targetTeam)) {
-            setTargetTeam(data[0].team);
-          }
-        }
+        updateTeams(Array.isArray(data) && data.length > 0 ? data : getOfflineTeams(targetLeague));
       })
       .catch(() => {
-        setTeams([
-          { team: 'Manchester City', team_strength_ratio: 1.28 },
-          { team: 'Arsenal', team_strength_ratio: 1.19 },
-          { team: 'Liverpool', team_strength_ratio: 1.22 }
-        ]);
+        updateTeams(getOfflineTeams(targetLeague));
       });
+    return () => { active = false; };
   }, [targetLeague]);
 
   // Live player search from database
   const handlePlayerInputChange = (e) => {
     const val = e.target.value;
     setPlayerInput(val);
+    const requestId = ++searchRequestRef.current;
+    setSearchResults([]);
+    setShowDropdown(false);
 
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (val.trim().length >= 2) {
       searchTimerRef.current = setTimeout(async () => {
         try {
           const results = await searchPlayers(val.trim(), '', 8);
+          if (requestId !== searchRequestRef.current) return;
           setSearchResults(results || []);
           setShowDropdown(true);
         } catch {
+          if (requestId !== searchRequestRef.current) return;
           setSearchResults([]);
         }
       }, 200);
@@ -115,6 +126,8 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
   };
 
   const handleSelectPlayer = (p) => {
+    clearTimeout(searchTimerRef.current);
+    searchRequestRef.current += 1;
     setPlayerInput(p.player);
     if (p.league) setSourceLeague(p.league);
     if (p.team) setSourceTeam(p.team);
@@ -130,19 +143,30 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
     team = targetTeam,
     srcTeam = sourceTeam
   ) => {
+    const requestId = ++inferenceRequestRef.current;
+    if (!player.trim()) {
+      setPredictionError('Enter a player name before running a prediction.');
+      setPredictionResult(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setPredictionError(null);
+    setPredictionResult(null);
     try {
       const data = await predictTransfer({
         player,
         source_league: src,
         target_league: tgt,
-        target_team: team
+        target_team: team,
+        source_season: sourceSeason || undefined
       });
+
+      if (requestId !== inferenceRequestRef.current) return;
 
       if (data && data.projected_goals_p90 !== undefined) {
         setPredictionResult(data);
-        setInferenceSource('FastAPI ML Engine (LightGBM + Bayesian Ridge)');
+        setInferenceSource(data.model_release_id ? `Qualified pilot: ${data.model_release_id}` : 'Prediction API');
         setApiOnline(true);
         setLoading(false);
         // Emit transfer context for badge side panels
@@ -157,16 +181,17 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
         return;
       }
     } catch (err) {
+      if (requestId !== inferenceRequestRef.current) return;
       // Distinguish validation errors (400) from backend-offline errors
       const status = err?.response?.status;
-      const detail = err?.response?.data?.detail;
+      const detail = formatApiError(err);
 
       if (status === 400 && detail) {
         // Backend explicitly rejected: player not found, wrong league, etc.
         // NEVER fall through to mock data — show the real error.
         setPredictionResult(null);
         setPredictionError(detail);
-        setInferenceSource('FastAPI ML Engine (LightGBM + Bayesian Ridge)');
+        setInferenceSource('Prediction API');
         setLoading(false);
         return;
       }
@@ -183,14 +208,16 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
       console.warn('Backend offline or server error:', err.message);
     }
 
+    setApiOnline(false);
+
     // Offline fallback: ONLY for verified preset players whose stats we know
-    const fallbackData = simulatePrediction({
+    const fallbackData = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true' ? simulatePrediction({
       player,
       source_league: src,
       target_league: tgt,
       target_team: team,
-      team_strength: teams.find((t) => t.team === team)?.team_strength_ratio || 1.15
-    });
+      team_strength: teams.find((t) => t.team === team)?.team_strength_ratio ?? 1.0
+    }) : null;
 
     if (fallbackData) {
       setPredictionResult(fallbackData);
@@ -210,8 +237,7 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
       setPredictionResult(null);
       setPredictionError(
         `Cannot generate prediction for "${player}". ` +
-        `The player was not found in the Big 5 European leagues dataset, ` +
-        `and the backend ML engine is currently unreachable. ` +
+        `No offline preset is available and the backend ML engine is currently unreachable. ` +
         `Please try a verified player profile or ensure the backend is running.`
       );
       setInferenceSource('Disconnected');
@@ -221,7 +247,7 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
 
   // Run initial prediction on mount
   useEffect(() => {
-    runInference();
+    if (!selectedTransfer) runInference();
   }, []);
 
   const starPresets = [
@@ -249,6 +275,7 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
       <div className="console-panel">
         <div className="section-meta-label">&gt; SCOUT INPUT FORM // PARAMETERS</div>
         <h3 className="section-heading">Cross-League Translation Configuration</h3>
+        <p role="note">Limited pilot forecasts: only qualified outputs are shown. Source seasons, release provenance, and limitations appear with each result.</p>
 
         {/* Quick presets pills */}
         <div style={{ marginBottom: '16px' }}>
@@ -296,8 +323,9 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
         <div className="predictor-form-grid" style={{ position: 'relative' }}>
           {/* Player name with live database autocomplete */}
           <div className="form-group" style={{ position: 'relative' }}>
-            <label className="form-label">Player Identity (Database Search)</label>
+            <label className="form-label" htmlFor="prediction-player">Player Identity (Database Search)</label>
             <input
+              id="prediction-player"
               type="text"
               className="form-input"
               value={playerInput}
@@ -324,10 +352,17 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
                 }}
               >
                 {searchResults.map((p, idx) => (
-                  <div
+                  <button
+                    type="button"
                     key={idx}
                     onClick={() => handleSelectPlayer(p)}
                     style={{
+                      width: '100%',
+                      background: 'transparent',
+                      color: 'inherit',
+                      border: 0,
+                      textAlign: 'left',
+                      fontFamily: 'inherit',
                       padding: '8px 10px',
                       cursor: 'pointer',
                       borderBottom: '1px solid var(--border-dim)',
@@ -343,16 +378,23 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
                     <span style={{ color: 'var(--text-secondary)', fontSize: '11px' }}>
                       {p.team} | {p.league} ({p.position})
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
           </div>
 
+          <div className="form-group">
+            <label className="form-label" htmlFor="prediction-season">Source season (optional)</label>
+            <input id="prediction-season" className="form-input" value={sourceSeason}
+              onChange={(event) => setSourceSeason(event.target.value)} placeholder="YYYY-YYYY; blank uses latest available" />
+          </div>
+
           {/* Source League */}
           <div className="form-group">
-            <label className="form-label">Source League (LSC)</label>
+            <label className="form-label" htmlFor="prediction-source">Source League (LSC)</label>
             <select
+              id="prediction-source"
               className="form-select"
               value={sourceLeague}
               onChange={(e) => {
@@ -376,8 +418,9 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
 
           {/* Target League */}
           <div className="form-group">
-            <label className="form-label">Target League (LSC)</label>
+            <label className="form-label" htmlFor="prediction-target">Target League (LSC)</label>
             <select
+              id="prediction-target"
               className="form-select"
               value={targetLeague}
               onChange={(e) => setTargetLeague(e.target.value)}
@@ -392,15 +435,16 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
 
           {/* Target Team */}
           <div className="form-group">
-            <label className="form-label">Destination Club (TRC)</label>
+            <label className="form-label" htmlFor="prediction-club">Destination Club (TRC)</label>
             <select
+              id="prediction-club"
               className="form-select"
               value={targetTeam}
               onChange={(e) => setTargetTeam(e.target.value)}
             >
               {teams.map((t, idx) => (
                 <option key={idx} value={t.team}>
-                  {t.team} ({t.team_strength_ratio || 1.0}x strength)
+                  {t.team} ({t.team_strength_ratio == null ? 'strength unavailable' : `${t.team_strength_ratio}x strength`})
                 </option>
               ))}
             </select>
@@ -412,7 +456,7 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
           <button
             className="btn-command-solid"
             onClick={() => runInference()}
-            disabled={loading}
+            disabled={loading || teams.length === 0}
           >
             <span>{loading ? 'COMPUTING BACKEND INFERENCE...' : '$ RUN INFERENCE'}</span>
             <span>-&gt;</span>
@@ -426,6 +470,7 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
         {predictionError && !predictionResult && (
           <div
             className="output-deck"
+            role="alert"
             style={{
               borderColor: 'rgba(255, 70, 70, 0.4)',
               background: 'rgba(255, 30, 30, 0.06)',
@@ -435,11 +480,11 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
               <div>
                 <span style={{ color: '#ff4646', fontWeight: 700 }}>[INFERENCE REJECTED]</span>
                 <span style={{ marginLeft: '10px', color: 'var(--text-primary)', fontWeight: 600 }}>
-                  Player Not Found
+                  Prediction unavailable
                 </span>
               </div>
               <div style={{ color: '#ff4646', fontSize: '11px' }}>
-                STATUS: 400 BAD REQUEST
+                STATUS: REQUEST FAILED
               </div>
             </div>
             <div style={{ padding: '16px 14px' }}>
@@ -469,6 +514,11 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
         {/* Real Output Deck */}
         {predictionResult && (
           <div className="output-deck">
+            {predictionResult.model_release_id && <div style={{ padding: '12px' }} role="note">
+              <strong>Source season: {predictionResult.source_season} · {predictionResult.validation_scope}</strong>
+              <p>Supported: {predictionResult.supported_targets.join(', ')}</p>
+              {predictionResult.warnings.map((warning) => <p key={warning}>{warning}</p>)}
+            </div>}
             {/* Banner */}
             <div className="output-banner">
               <div>
@@ -622,20 +672,20 @@ export const PredictorSection = ({ onTransferContext, selectedTransfer }) => {
               <div className="stat-box">
                 <span className="stat-box-title">ADAPTATION PROBABILITY</span>
                 <span className={`stat-box-value ${predictionResult.adaptation_score_pct >= 60 ? 'glow' : 'glow-amber'}`}>
-                  {predictionResult.adaptation_score_pct}%
+                  {predictionResult.adaptation_score_pct == null ? 'Unavailable' : `${predictionResult.adaptation_score_pct}%`}
                 </span>
                 <span className="stat-box-sub">
-                  {predictionResult.adaptation_score_pct >= 60 ? 'High output retention' : 'Moderate adjustment curve'}
+                  {predictionResult.adaptation_score_pct == null ? 'No qualified adaptation model' : predictionResult.adaptation_score_pct >= 60 ? 'High output retention' : 'Moderate adjustment curve'}
                 </span>
               </div>
 
               <div className="stat-box">
                 <span className="stat-box-title">DOWNSIDE RISK SCORE</span>
                 <span className={`stat-box-value ${predictionResult.risk_score_pct <= 35 ? 'glow' : 'glow-amber'}`}>
-                  {predictionResult.risk_score_pct}%
+                  {predictionResult.risk_score_pct == null ? 'Unavailable' : `${predictionResult.risk_score_pct}%`}
                 </span>
                 <span className="stat-box-sub">
-                  {predictionResult.risk_score_pct <= 35 ? 'Low transfer risk' : 'Tactical scrutiny advised'}
+                  {predictionResult.risk_score_pct == null ? 'No qualified risk model' : predictionResult.risk_score_pct <= 35 ? 'Low transfer risk' : 'Tactical scrutiny advised'}
                 </span>
               </div>
 

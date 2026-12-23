@@ -1,16 +1,35 @@
-# React + Vite
+# TransferWorth frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React dashboard for cross-league player projections, transfer benchmarks, and scenario exploration.
 
-Currently, two official plugins are available:
+From the repository root, start the backend after installing Python dependencies and seeding the database (see the root README):
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```powershell
+uvicorn api.main:app --reload --port 8000
+```
 
-## React Compiler
+In another terminal:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
 
-## Expanding the Oxlint configuration
+Open the local URL printed by Vite. The API defaults to http://127.0.0.1:8000. To use another backend, copy .env.example to .env.local and edit VITE_API_BASE_URL before starting Vite.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+Sign in with a provisioned club account. Demo auto-login is disabled by default. Only for an isolated demo, enable VITE_ENABLE_DEMO_LOGIN=true and seed backend demo accounts explicitly. Concurrent demo API calls wait for the same login request. Sessions rejected by the backend return to sign-in.
+
+Only in explicit demo mode, when the API is unavailable, the predictor can display illustrative results for bundled player presets. Production fails closed without simulated forecasts. These are labeled Offline Fallback and are not live model inference. Offline club choices come from the bundled league mapping, which can include historical teams; unknown team strength uses a neutral 1.0 multiplier. A player without an offline preset requires the backend. API validation and authentication failures display errors rather than simulated results.
+
+Checks:
+
+```powershell
+npm test
+npm run lint
+npm run build
+```
+
+Tests use Node's built-in runner and mocked HTTP transport, so they require no running API or database. They cover authentication ordering, retries, offline league choices, and validation error formatting.
+
+The production prediction response identifies its model release and dated source season. Only individually qualified goals, assists, xG, and progressive-pass forecasts are shown; unsupported risk scores and intervals are unavailable. Source season can be specified in the prediction form. See ../docs/PILOT_READINESS.md for promotion and migration commands.

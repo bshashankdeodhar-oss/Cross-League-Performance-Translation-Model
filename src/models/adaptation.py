@@ -63,7 +63,13 @@ def _create_adaptation_labels(df: pd.DataFrame, cfg: dict, log) -> pd.DataFrame:
         xfers = pd.read_csv(xfer_file)
         
         # Merge transfers with the engineered feature dataset on player + source league
-        merged = pd.merge(xfers, df, left_on=["player", "league_src"], right_on=["player", "league"])
+        if "season" not in df.columns:
+            raise ValueError("Adaptation training requires source-season identifiers; seasonless feature joins are unsafe.")
+        keys = ["player", "league", "season"]
+        if df.duplicated(keys).any():
+            raise ValueError("Ambiguous player/league/season features; resolve identities before training.")
+        merged = pd.merge(xfers, df, left_on=["player", "league_src", "season_src"],
+                          right_on=keys, validate="many_to_one")
         log.info(f"Matched {len(merged)} transfer records ({merged['player'].nunique()} unique players) with feature set.")
         
         if not merged.empty:

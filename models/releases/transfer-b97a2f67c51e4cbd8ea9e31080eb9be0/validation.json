@@ -1,0 +1,224 @@
+{
+  "protocol": "frozen_transfer_release_v1",
+  "scope": "retrospective_limited_pilot",
+  "policy": {
+    "min_test_pairs": 100,
+    "min_train_pairs": 50,
+    "primary_min_mae_improvement": 0.05,
+    "target_min_mae_improvement": 0.0
+  },
+  "test_season": "2024-2025",
+  "test_pairs": 137,
+  "train_pairs": 754,
+  "latest_training_target_year": 2023,
+  "player_overlap": 0,
+  "supported_targets": [
+    "goals_p90",
+    "assists_p90",
+    "xg_p90",
+    "prog_passes_p90"
+  ],
+  "metrics": {
+    "goals_p90": {
+      "n": 137,
+      "candidate": {
+        "mae": 0.09316825111975613,
+        "rmse": 0.1415109625342148
+      },
+      "carry_forward": {
+        "mae": 0.10414080339771474,
+        "rmse": 0.1454421432377411
+      },
+      "league_adjusted": {
+        "mae": 0.10286657573842274,
+        "rmse": 0.14622766253801314
+      }
+    },
+    "assists_p90": {
+      "n": 137,
+      "candidate": {
+        "mae": 0.06832458672110955,
+        "rmse": 0.09245746144511072
+      },
+      "carry_forward": {
+        "mae": 0.07667779037742159,
+        "rmse": 0.111328620966399
+      },
+      "league_adjusted": {
+        "mae": 0.07398878777360027,
+        "rmse": 0.10771998606205435
+      }
+    },
+    "xg_p90": {
+      "n": 137,
+      "candidate": {
+        "mae": 0.06314709344106859,
+        "rmse": 0.1005236899709887
+      },
+      "carry_forward": {
+        "mae": 0.06452194451566656,
+        "rmse": 0.10292595056349499
+      },
+      "league_adjusted": {
+        "mae": 0.06599537864361013,
+        "rmse": 0.10594192196465406
+      }
+    },
+    "xag_p90": {
+      "n": 137,
+      "candidate": {
+        "mae": 0.045819421439877786,
+        "rmse": 0.06086308812815442
+      },
+      "carry_forward": {
+        "mae": 0.04358407831183315,
+        "rmse": 0.0637241970163552
+      },
+      "league_adjusted": {
+        "mae": 0.042192791939905376,
+        "rmse": 0.060373940196119746
+      }
+    },
+    "prog_passes_p90": {
+      "n": 137,
+      "candidate": {
+        "mae": 0.9776511074810753,
+        "rmse": 1.2413471938864957
+      },
+      "carry_forward": {
+        "mae": 1.109847209735047,
+        "rmse": 1.4986463277606203
+      },
+      "league_adjusted": {
+        "mae": 1.0060904647501479,
+        "rmse": 1.4024545876396943
+      }
+    },
+    "prog_carries_p90": {
+      "n": 115,
+      "candidate": {
+        "mae": 1.4121211644056262,
+        "rmse": 1.752955064858413
+      },
+      "carry_forward": {
+        "mae": 1.3677468195025926,
+        "rmse": 1.766372592341151
+      },
+      "league_adjusted": {
+        "mae": 1.3508784356347476,
+        "rmse": 1.747768989345031
+      }
+    }
+  },
+  "later_seasons": {
+    "2025": 1
+  },
+  "data_sha256": "e60f20c6ce219a3d4fde0e01eebeea35b1fc95106be571dc538f7076fb6ae4b0",
+  "profiles_sha256": "46898b4159963ac6eb21a46cab95b648826133d03502dc27178be4de5e9d7a94",
+  "package_versions": {
+    "scikit-learn": "1.8.0",
+    "pandas": "3.0.1",
+    "numpy": "2.4.2"
+  },
+  "implementation_sha256": {
+    "release.py": "d6aeb53af380e2f3fc226000b92cfce69acfd332ef4fb74eba235bce94568d65",
+    "evaluate.py": "93ae851cc678ea1fe4fe50a47f22bdd4f22302227dfcd29c8bff18f1b5382083"
+  },
+  "limitations": [
+    "Previously inspected evaluation window; not prospective validation.",
+    "No calibrated risk probabilities, playing-time forecast, tactical effects, or prediction intervals.",
+    "Source dataset may omit low-minute failures; season dates approximate information availability.",
+    "Aggregate qualification does not establish reliability for individual roles or league pairs."
+  ],
+  "created_at": "2026-12-22T09:40:46.848542+00:00",
+  "serialized_artifact_metrics": {
+    "goals_p90": {
+      "mae": 0.09316825111975613,
+      "rmse": 0.1415109625342148
+    },
+    "assists_p90": {
+      "mae": 0.06832458672110955,
+      "rmse": 0.09245746144511072
+    },
+    "xg_p90": {
+      "mae": 0.06314709344106859,
+      "rmse": 0.1005236899709887
+    },
+    "prog_passes_p90": {
+      "mae": 0.9776511074810753,
+      "rmse": 1.2413471938864957
+    }
+  },
+  "serving_metrics": {
+    "goals_p90": {
+      "n": 122,
+      "candidate": {
+        "mae": 0.08172968371501044,
+        "rmse": 0.127774249742809
+      },
+      "carry_forward": {
+        "mae": 0.09920699677863763,
+        "rmse": 0.13995531738545233
+      },
+      "league_adjusted": {
+        "mae": 0.09819333875475224,
+        "rmse": 0.14142238968428747
+      }
+    },
+    "assists_p90": {
+      "n": 122,
+      "candidate": {
+        "mae": 0.06476299198191202,
+        "rmse": 0.08669396023651217
+      },
+      "carry_forward": {
+        "mae": 0.0745063631777512,
+        "rmse": 0.10670875423675766
+      },
+      "league_adjusted": {
+        "mae": 0.07199217103058268,
+        "rmse": 0.10301794487730268
+      }
+    },
+    "xg_p90": {
+      "n": 122,
+      "candidate": {
+        "mae": 0.056371825181777066,
+        "rmse": 0.09313864324253669
+      },
+      "carry_forward": {
+        "mae": 0.05819632810370976,
+        "rmse": 0.09368740393699997
+      },
+      "league_adjusted": {
+        "mae": 0.05987460408483006,
+        "rmse": 0.09878731640305875
+      }
+    },
+    "prog_passes_p90": {
+      "n": 122,
+      "candidate": {
+        "mae": 0.983220917779773,
+        "rmse": 1.2401032857222165
+      },
+      "carry_forward": {
+        "mae": 1.0920911167060483,
+        "rmse": 1.4767602723547815
+      },
+      "league_adjusted": {
+        "mae": 0.9923859584849202,
+        "rmse": 1.3592606981387942
+      }
+    }
+  },
+  "source_profile_rejection_reasons": {
+    "Source profile has fewer than 600 minutes; outside pilot support": 9,
+    "Ambiguous player-season profile; multiple team records require review": 4,
+    "Ambiguous player identity; cannot select a profile safely": 2
+  },
+  "serving_adapter_parity_cases": 122,
+  "serving_adapter_rejected_cases": 15,
+  "serialization_parity": true,
+  "artifact_sha256": "d927e96e89488ac79044013f100d9c87630c14fb3c3253092e035f8f501afc50",
+  "release_id": "transfer-b97a2f67c51e4cbd8ea9e31080eb9be0"
+}

@@ -15,9 +15,10 @@ from db.models import Player  # ensure models are registered
 config = context.config
 
 # Allow environment variable override for database URL
-db_url = os.getenv("DATABASE_URL")
+from src.runtime_config import database_url
+db_url = database_url()
 if db_url:
-    config.set_main_option("sqlalchemy.url", db_url)
+    config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

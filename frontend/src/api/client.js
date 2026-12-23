@@ -1,8 +1,9 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
 
 let inMemoryToken = localStorage.getItem('clptm_token') || null;
+let authenticationPromise = null;
 
 export const setAccessToken = (token) => {
   inMemoryToken = token;
@@ -20,28 +21,28 @@ export const getAccessToken = () => {
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 15000,
+  demoAutoLogin: import.meta.env?.VITE_ENABLE_DEMO_LOGIN === 'true',
 });
 
-apiClient.interceptors.request.use((config) => {
+apiClient.interceptors.request.use(async (config) => {
+  if (apiClient.defaults.demoAutoLogin && config.url !== '/auth/login' && !inMemoryToken) {
+    await autoAuthenticate();
+  }
   if (inMemoryToken) {
     config.headers.Authorization = `Bearer ${inMemoryToken}`;
   }
   return config;
 });
 
-// Auto-authenticate as viewer if no token exists
+// Explicit demo mode only; production requires a named account.
 export const autoAuthenticate = async () => {
   if (inMemoryToken) return inMemoryToken;
-  try {
-    const data = await loginApi('viewer', 'viewer123');
-    if (data?.access_token) {
-      setAccessToken(data.access_token);
-      return data.access_token;
-    }
-  } catch (err) {
-    console.warn('Auto-authentication failed or backend offline:', err.message);
+  if (!authenticationPromise) {
+    authenticationPromise = loginApi('viewer', 'viewer123')
+      .then((data) => data?.access_token || null)
+      .finally(() => { authenticationPromise = null; });
   }
-  return null;
+  return authenticationPromise;
 };
 
 // Auth
@@ -90,12 +91,13 @@ export const searchPlayers = async (query = '', league = '', limit = 15) => {
 };
 
 // Prediction
-export const predictTransfer = async ({ player, source_league, target_league, target_team }) => {
+export const predictTransfer = async ({ player, source_league, target_league, target_team, source_season }) => {
   const response = await apiClient.post('/predict', {
     player,
     source_league,
     target_league,
     target_team,
+    source_season,
   });
   return response.data;
 };
@@ -117,3 +119,11 @@ export const fetchTestTransfers = async (limit = 100, search = '') => {
   return response.data;
 };
 
+
+apiClient.interceptors.response.use((response) => response, (error) => {
+  if (error.response?.status === 401 && error.config?.url !== '/auth/login') {
+    setAccessToken(null);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('clptm-session-expired'));
+  }
+  return Promise.reject(error);
+});
