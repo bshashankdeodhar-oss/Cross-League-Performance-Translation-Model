@@ -101,3 +101,13 @@ age_curve:
   peak_end: 28
   min_age: 16
   max_age: 40
+
+# Explicit evaluation protocol; serving artifacts are never used by this backtest.
+evaluation:
+  transfer_data: data_T5/cross_league_transfers_2018_2024.csv
+  holdout_seasons: 2
+  min_train_pairs: 50
+  min_test_pairs: 30
+
+serving:
+  profile_data: data_T5/big5_player_master_2018_2024.csv

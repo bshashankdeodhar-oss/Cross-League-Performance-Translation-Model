@@ -29,3 +29,6 @@ data_T5/raw_rds/
 
 # Temporary files
 *.tmp*
+# Private local pilot state and Vite environment
+.pilot/
+frontend/.env.local

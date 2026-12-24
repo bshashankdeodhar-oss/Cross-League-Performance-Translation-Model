@@ -4,7 +4,7 @@ Matches the StarUML relational architecture and TransferPred_Schema.sql.
 """
 
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship, synonym
 from db.session import Base
 
@@ -35,11 +35,19 @@ class Team(Base):
     players = relationship("Player", back_populates="team_rel")
 
 
+class Club(Base):
+    """Private customer workspace; shared football reference data remains global."""
+    __tablename__ = "Club"
+    club_id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(255), unique=True, nullable=False)
+
+
 class User(Base):
     """User account entity for role-based API access."""
     __tablename__ = "User"
 
     user_id = Column(Integer, primary_key=True, autoincrement=True)
+    club_id = Column(Integer, ForeignKey("Club.club_id"), nullable=True, index=True)
     username = Column(String(100), unique=True, nullable=False, index=True)
     hashed_password = Column(String(255), nullable=False)
     role = Column(String(50), nullable=False, default="viewer")
@@ -118,10 +126,14 @@ class TransferPrediction(Base):
     __tablename__ = "TransferPrediction"
 
     prediction_id = Column(Integer, primary_key=True, autoincrement=True)
+    club_id = Column(Integer, ForeignKey("Club.club_id"), nullable=True, index=True)
     player_id = Column(Integer, ForeignKey("Player.player_id", ondelete="CASCADE"), nullable=False)
     user_id = Column(Integer, ForeignKey("User.user_id", ondelete="SET NULL"), nullable=True)
     source_league_id = Column(Integer, ForeignKey("League.league_id"), nullable=False)
     target_league_id = Column(Integer, ForeignKey("League.league_id"), nullable=False)
+    model_release_id = Column(String(100), nullable=True)
+    source_season = Column(String(9), nullable=True)
+    prediction_payload = Column(Text, nullable=True)
     projected_goals_p90 = Column(Float, nullable=True)
     projected_assists_p90 = Column(Float, nullable=True)
     projected_xg_p90 = Column(Float, nullable=True)

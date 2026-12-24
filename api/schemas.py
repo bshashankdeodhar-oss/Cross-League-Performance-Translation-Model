@@ -1,14 +1,16 @@
 """Pydantic models — request/response contracts for the API."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional
 
 
 class PredictRequest(BaseModel):
-    player: str = Field(..., examples=["Florian Wirtz"])
-    source_league: Optional[str] = Field(None, examples=["Bundesliga"])
-    target_league: str = Field(..., examples=["Premier League"])
-    target_team: Optional[str] = Field(None, examples=["Manchester City"])
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    player: str = Field(..., min_length=1, max_length=255, examples=["Florian Wirtz"])
+    source_league: Optional[str] = Field(None, min_length=1, max_length=100, examples=["Bundesliga"])
+    target_league: str = Field(..., min_length=1, max_length=100, examples=["Premier League"])
+    target_team: Optional[str] = Field(None, min_length=1, max_length=255, examples=["Manchester City"])
+    source_season: Optional[str] = Field(None, pattern=r"^\d{4}-\d{4}$")
 
 
 class TopFactor(BaseModel):
@@ -39,10 +41,19 @@ class PredictResponse(BaseModel):
     ci_low_goals: Optional[float]
     ci_high_goals: Optional[float]
     minutes_expectation: Optional[float]
-    adaptation_score_pct: float
-    risk_score_pct: float
+    adaptation_score_pct: Optional[float]
+    risk_score_pct: Optional[float]
     top_5_factors: list
     tactical_fit: Optional[dict] = None
+    model_release_id: Optional[str] = None
+    source_season: Optional[str] = None
+    source_minutes: Optional[int] = None
+    source_metrics: dict[str, Optional[float]] = Field(default_factory=dict)
+    position: Optional[str] = None
+    player_url: Optional[str] = None
+    validation_scope: Optional[str] = None
+    supported_targets: list[str] = []
+    warnings: list[str] = []
 
 
 class TeamSummary(BaseModel):
@@ -61,13 +72,19 @@ class UserLogin(BaseModel):
     password: str
 
 
-class PlayerSummary(BaseModel):
-    player: str
+class SeasonProfile(BaseModel):
+    season: str
     team: str
-    league: str
     position: Optional[str] = None
     age: Optional[float] = None
     goals_p90: Optional[float] = None
     assists_p90: Optional[float] = None
     xg_p90: Optional[float] = None
+    prog_passes_p90: Optional[float] = None
     minutes: Optional[float] = None
+
+
+class PlayerSummary(SeasonProfile):
+    player: str
+    league: str
+    seasons: list[SeasonProfile]

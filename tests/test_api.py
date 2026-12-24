@@ -5,7 +5,7 @@ Tests database-backed /players and /leagues endpoints.
 
 import os
 # Ensure SQLite is used for unit tests
-os.environ["DATABASE_URL"] = "sqlite:///./test_api.db"
+# DATABASE_URL is isolated by conftest.py before application imports.
 
 import pytest
 from unittest.mock import patch, MagicMock
@@ -25,11 +25,6 @@ def setup_test_db():
     load_dataset_to_db()
     yield
     Base.metadata.drop_all(bind=engine)
-    if os.path.exists("test_api.db"):
-        try:
-            os.remove("test_api.db")
-        except OSError:
-            pass
 
 
 def test_health():
@@ -138,6 +133,37 @@ def test_list_players_search_name():
     assert "Wirtz" in players[0]["player"]
 
 
+@pytest.mark.parametrize("name, league, minutes", [
+    ("Haaland", "Premier League", 2736), ("mbappe", "La Liga", 2907),
+    ("Mohamed Salah", "Premier League", 3371), ("Saka", "Premier League", 1729),
+    ("Cole Palmer", "Premier League", 3191),
+])
+def test_search_and_prediction_share_the_same_qualified_season(name, league, minutes):
+    from api.auth import create_access_token
+    headers = {"Authorization": "Bearer " + create_access_token("viewer", "viewer")}
+    searched = client.get("/players", params={"search": name, "league": league}, headers=headers)
+    assert searched.status_code == 200
+    player = searched.json()[0]
+    assert (player["season"], player["minutes"]) == ("2024-2025", minutes)
+    assert all(row["minutes"] >= 600 for row in player["seasons"])
+    if name == "Cole Palmer":
+        assert "2023-2024" not in [row["season"] for row in player["seasons"]]
+    payload = {"player": player["player"], "source_league": league, "target_league": "Serie A"}
+    response = client.post("/predict", json=payload, headers=headers)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["source_minutes"] == minutes
+    assert result["source_season"] == player["season"]
+    assert result["source_team"] == player["team"]
+    assert result["source_metrics"]["goals_p90"] == player["goals_p90"]
+    history = client.get("/predictions/history", headers=headers).json()
+    assert history[0]["forecast"] == result
+    payload["source_season"] = "2025-2026"
+    rejected = client.post("/predict", json=payload, headers=headers)
+    assert rejected.status_code == 400 and "600" in rejected.json()["detail"]
+    assert client.get("/predictions/history", headers=headers).json()[0] == history[0]
+
+
 def test_get_teams():
     login_resp = client.post(
         "/auth/login",
@@ -197,7 +223,9 @@ def test_predict_with_target_team():
     assert data["player"] == "Florian Wirtz"
     assert data["target_team"] == "Manchester City"
     assert "target_team_strength_ratio" in data
-    assert data["target_team_strength_ratio"] is not None
+    assert data["target_team_strength_ratio"] is None  # No qualified club-effect model
+    assert data["model_release_id"].startswith("transfer-")
+    assert data["validation_scope"] == "retrospective_limited_pilot"
 
 
 def test_admin_retrain_forbidden_for_viewer():

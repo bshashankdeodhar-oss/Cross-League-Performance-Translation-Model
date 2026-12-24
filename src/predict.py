@@ -27,9 +27,6 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.utils import load_config, resolve_path, get_logger
-from src.models.train import FEATURE_COLS, TARGET_COLS
-from src.explainability.shap_analysis import explain_prediction
-from src.tactics.tactical_fit import analyze_tactical_fit
 
 
 def _load_model(models_dir: Path, target: str, model_name: str):
@@ -85,7 +82,7 @@ def _select_shap_target(player_row: pd.Series) -> tuple[str, str, list[str]]:
         return "goals_p90", "Goals per 90 (Finishing)", ["goals", "xg", "npxg"]
 
 
-def predict_player(
+def _predict_legacy_player(
     player_name: str,
     source_league: str,
     target_league: str,
@@ -109,6 +106,9 @@ def predict_player(
     if cfg is None:
         cfg = load_config()
 
+    from src.models.train import FEATURE_COLS, TARGET_COLS
+    from src.explainability.shap_analysis import explain_prediction
+    from src.tactics.tactical_fit import analyze_tactical_fit
     log = get_logger("predict", cfg)
     lsc_map: dict = cfg["league_strength"]
 
@@ -489,6 +489,13 @@ def predict_player(
     tgt_str = f" → {target_league}" + (f" ({target_team_canonical})" if target_team_canonical else "")
     log.info(f"Prediction complete for {player_name} ({source_league}{tgt_str})")
     return result
+
+
+def predict_player(player_name, source_league, target_league, target_team=None, cfg=None, source_season=None):
+    # No automatic fallback to unvalidated legacy models when release loading fails.
+    from src.models.release import predict_player as predict_qualified
+    return predict_qualified(player_name, source_league, target_league, target_team,
+                             cfg=cfg, source_season=source_season)
 
 
 def main():

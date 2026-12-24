@@ -1,0 +1,49 @@
+name: Deployment container and PostgreSQL
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'db/**'
+      - 'src/**'
+      - 'scripts/**'
+      - 'alembic/**'
+      - 'deploy/**'
+      - 'render.yaml'
+      - 'frontend/**'
+      - '.dockerignore'
+      - '.github/workflows/deployment.yml'
+permissions:
+  contents: read
+jobs:
+  deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-ephemeral-only
+          POSTGRES_DB: transferworth_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Linux-qualified production container
+        run: docker build -t transferworth-ci -f deploy/Dockerfile .
+      - name: PostgreSQL and full prediction flow
+        run: >-
+          docker run --rm --network host
+          -e APP_ENV=test
+          -e DATABASE_URL=postgresql://postgres:ci-ephemeral-only@127.0.0.1:5432/transferworth_test
+          -e JWT_SECRET=ci-only-test-signing-key-at-least-thirty-two-characters
+          -e ENABLE_DEMO_ACCOUNTS=false
+          -e ENABLE_ADMIN_RETRAIN=false
+          -e PGSSLMODE=disable
+          transferworth-ci python -m scripts.check_postgres

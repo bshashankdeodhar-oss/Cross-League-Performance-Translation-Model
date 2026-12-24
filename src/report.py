@@ -72,6 +72,13 @@ def render_report(result: dict) -> str:
         f"  Transfer      : {source}  →  {target}" + (f" ({tgt_team})" if tgt_team else ""),
         f"  League Diff   : LSC {src_lsc:.2f} → {tgt_lsc:.2f}",
     ]
+    if result.get("model_release_id"):
+        report_lines.extend([
+            f"  Model release : {result['model_release_id']}",
+            f"  Source season : {result.get('source_season')}",
+            f"  Scope         : {result.get('validation_scope')}",
+            "  Unsupported outputs are unavailable; club effects and intervals are not validated.",
+        ])
     if tgt_team:
         report_lines.append(f"  Target Team   : {tgt_team} (Relative Strength: {tgt_team_str:.2f}x)" if tgt_team_str else f"  Target Team   : {tgt_team}")
 

@@ -12,12 +12,15 @@ Docs:
   http://localhost:8000/docs
 """
 
+import os
+import logging
+import json
 import sys
 import subprocess
 from pathlib import Path
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
@@ -38,12 +41,15 @@ app = FastAPI(
     title="Cross-League Performance Translation API",
     description="Predicts how a football player's stats translate across leagues.",
     version="1.0.0",
+    docs_url=None if os.getenv("APP_ENV") == "production" else "/docs",
+    redoc_url=None if os.getenv("APP_ENV") == "production" else "/redoc",
+    openapi_url=None if os.getenv("APP_ENV") == "production" else "/openapi.json",
 )
 
 # Loosen for local dev; tighten allow_origins before deploying.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[] if os.getenv("APP_ENV") == "production" else [origin.strip() for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if origin.strip()],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -60,6 +66,9 @@ def health():
 
 @app.post("/auth/login", response_model=Token)
 def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    if os.getenv("APP_ENV") == "production":
+        from api.throttle import login_throttle
+        login_throttle.check(form_data.username)
     role = authenticate_user(form_data.username, form_data.password, db=db)
     if not role:
         raise HTTPException(status_code=401, detail="Incorrect username or password")
@@ -141,32 +150,26 @@ def list_teams(
 @app.get("/players", response_model=list[PlayerSummary])
 def list_players(
     league: str | None = None,
-    search: str | None = None,
-    limit: int = 50,
+    search: str | None = Query(None, max_length=255),
+    leaders: bool = False,
+    limit: int = Query(50, ge=1, le=200),
     user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Player)
-    if league:
-        query = query.filter(Player.league == league)
-    if search:
-        query = query.filter(Player.player.ilike(f"%{search}%"))
-
-    players = query.limit(limit).all()
-    return [
-        PlayerSummary(
-            player=p.player,
-            team=p.team,
-            league=p.league,
-            position=p.position,
-            age=p.age,
-            goals_p90=round(p.stats.goals_p90, 3) if p.stats and p.stats.goals_p90 is not None else None,
-            assists_p90=round(p.stats.assists_p90, 3) if p.stats and p.stats.assists_p90 is not None else None,
-            xg_p90=round(p.stats.xg_p90, 3) if p.stats and p.stats.xg_p90 is not None else None,
-            minutes=p.stats.minutes if p.stats else None,
-        )
-        for p in players
-    ]
+    from api.catalog import search_profiles
+    from db.models import League
+    try:
+        results = search_profiles(_cfg, search, league, limit, leaders)
+    except FileNotFoundError:
+        raise HTTPException(status_code=503, detail="Player profiles are unavailable")
+    if not results:
+        return []
+    # Only offer profiles with a unique reference for the mandatory audit.
+    from collections import Counter
+    keys = Counter(db.query(Player.player_name, League.league_name)
+                   .join(League, Player.league_id == League.league_id)
+                   .filter(Player.player_name.in_([r["player"] for r in results])).all())
+    return [r for r in results if keys[(r["player"], r["league"])] == 1]
 
 
 # ── Prediction ────────────────────────────────────────────────────────────
@@ -179,27 +182,10 @@ def predict(
 ):
     source_league = req.source_league
 
-    # If source league omitted, auto-resolve from dataset
-    if not source_league or not source_league.strip():
-        feat_path = resolve_path(_cfg, "processed_data", "feature_dataset.csv")
-        if feat_path.exists():
-            df = pd.read_csv(feat_path)
-            mask_any = df["player"].str.lower() == req.player.strip().lower()
-            p_rows = df[mask_any]
-            if not p_rows.empty:
-                source_league = p_rows["league"].iloc[-1]
-            else:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Player '{req.player}' was not found in the Big 5 European leagues dataset."
-                )
-        else:
-            raise HTTPException(status_code=503, detail="Feature dataset not available.")
-
     # Validate leagues are in our supported set
     valid_leagues = set(_cfg.get("league_strength", {}).keys())
     if valid_leagues:
-        for league_name, league_label in [(source_league, "Source"), (req.target_league, "Target")]:
+        for league_name, league_label in [(value, label) for value, label in [(source_league, "Source"), (req.target_league, "Target")] if value]:
             canon = league_name.strip()
             if canon not in valid_leagues and canon.lower() not in {v.lower() for v in valid_leagues}:
                 valid_list = ", ".join(f"'{v}'" for v in sorted(valid_leagues))
@@ -215,6 +201,7 @@ def predict(
             req.target_league,
             target_team=req.target_team,
             cfg=_cfg,
+            source_season=req.source_season,
         )
     except ValueError as e:
         # Strictly reject invalid players/leagues/teams with human-readable 400 error
@@ -223,21 +210,29 @@ def predict(
         raise HTTPException(status_code=400, detail=f"Invalid configuration key: {e}")
     except FileNotFoundError as e:
         raise HTTPException(status_code=503, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Prediction engine error: {str(e)}")
+    except Exception:
+        logging.exception("Prediction engine failed")
+        raise HTTPException(status_code=500, detail="Prediction engine unavailable")
 
     # Audit log prediction to TransferPrediction table
     try:
-        from db.models import League, User, TransferPrediction
-        player_obj = db.query(Player).filter(Player.player_name == req.player).first()
-        src_lg = db.query(League).filter(League.league_name == req.source_league).first()
-        tgt_lg = db.query(League).filter(League.league_name == req.target_league).first()
-        user_obj = db.query(User).filter(User.username == user.get("username")).first()
+        from db.models import League, TransferPrediction
+        src_lg = db.query(League).filter(League.league_name == result.get("source_league", source_league)).first()
+        tgt_lg = db.query(League).filter(League.league_name == result.get("target_league", req.target_league)).first()
+        player_obj = db.query(Player).filter(
+            Player.player_name == result.get("player", req.player),
+            Player.league_id == src_lg.league_id).one_or_none() if src_lg else None
 
+        if not (player_obj and src_lg and tgt_lg):
+            raise ValueError("Missing reference records for prediction audit")
         if player_obj and src_lg and tgt_lg:
             pred_record = TransferPrediction(
                 player_id=player_obj.player_id,
-                user_id=user_obj.user_id if user_obj else None,
+                user_id=user["user_id"],
+                club_id=user["club_id"],
+                model_release_id=result.get("model_release_id"),
+                source_season=result.get("source_season"),
+                prediction_payload=json.dumps(result),
                 source_league_id=src_lg.league_id,
                 target_league_id=tgt_lg.league_id,
                 projected_goals_p90=result.get("projected_goals_p90"),
@@ -252,6 +247,8 @@ def predict(
             db.commit()
     except Exception:
         db.rollback()
+        logging.exception("Prediction audit failed")
+        raise HTTPException(status_code=503, detail="Prediction could not be recorded; please retry")
 
     return result
 
@@ -263,6 +260,8 @@ def retrain(user: dict = Depends(require_admin)):
     """Kicks off the training phase of the pipeline. Runs synchronously —
     for a real deployment, push this to a background task queue (Celery/RQ)
     instead of blocking the request."""
+    if os.getenv("ENABLE_ADMIN_RETRAIN") != "true":
+        raise HTTPException(status_code=403, detail="Retraining is disabled on this deployment")
     result = subprocess.run(
         [sys.executable, "-m", "src.pipeline", "--phase", "train"],
         cwd=str(PROJECT_ROOT),
@@ -278,11 +277,10 @@ def retrain(user: dict = Depends(require_admin)):
 # ── System Info, Benchmarks & Prediction History ───────────────────────────
 
 @app.get("/system/info")
-def system_info(db: Session = Depends(get_db)):
+def system_info(db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
     """Provides live system metrics, model accuracy benchmarks, and DB record counts."""
     import json
     metrics_path = PROJECT_ROOT / "evaluation" / "metrics.json"
-    adapt_path = PROJECT_ROOT / "evaluation" / "adaptation_metrics.json"
 
     metrics = {}
     if metrics_path.exists():
@@ -292,13 +290,8 @@ def system_info(db: Session = Depends(get_db)):
         except Exception:
             pass
 
-    adaptation_metrics = {}
-    if adapt_path.exists():
-        try:
-            with open(adapt_path, "r", encoding="utf-8") as f:
-                adaptation_metrics = json.load(f)
-        except Exception:
-            pass
+    if metrics.get("protocol") != "chronological_player_disjoint_v1":
+        metrics = {"status": "unvalidated_legacy_metrics", "serving_model_validated": False}
 
     player_count = 0
     team_count = 0
@@ -307,30 +300,37 @@ def system_info(db: Session = Depends(get_db)):
         from db.models import Player, Team, TransferPrediction
         player_count = db.query(Player).count()
         team_count = db.query(Team).count()
-        prediction_count = db.query(TransferPrediction).count()
+        prediction_count = db.query(TransferPrediction).filter(TransferPrediction.club_id == user["club_id"]).count()
     except Exception:
         pass
 
+    from src.models.release import load_active
+    try:
+        active = load_active(_cfg)
+        serving_release = {"release_id": active['release_id'], **active['report']}
+    except FileNotFoundError:
+        serving_release = {"status": "unavailable"}
     return {
+        "serving_release": serving_release,
         "status": "online",
-        "engine": "LightGBM + MLP + Bayesian Ridge",
-        "player_count": player_count or 5690,
-        "team_count": team_count or 150,
+        "engine": "Qualified transfer HistGradientBoosting (limited pilot)",
+        "player_count": player_count,
+        "team_count": team_count,
         "prediction_count": prediction_count,
         "metrics": metrics,
-        "adaptation_metrics": adaptation_metrics,
+        "adaptation_metrics": {"status": "legacy_unvalidated", "serving_model_validated": False},
         "leagues": _cfg.get("league_strength", {})
     }
 
 
 @app.get("/benchmarks")
-def get_benchmarks(limit: int = 20):
+def get_benchmarks(limit: int = Query(20, ge=1, le=200), user: dict = Depends(get_current_user)):
     """Returns verified historical cross-league backtest evaluations from evaluation/backtest_report.csv."""
     backtest_path = PROJECT_ROOT / "evaluation" / "backtest_report.csv"
     if backtest_path.exists():
         try:
             df = pd.read_csv(backtest_path)
-            sub = df[(df["target"] == "goals_p90") & (df["model"] == "lgbm")].head(limit)
+            sub = df[(df["target"] == "goals_p90") & (df["model"] == "transfer_candidate")].head(limit)
             return [
                 {
                     "player": r["player"],
@@ -348,7 +348,7 @@ def get_benchmarks(limit: int = 20):
 
 
 @app.get("/transfers/test-set")
-def get_test_set_transfers(search: str | None = None, limit: int = 100):
+def get_test_set_transfers(search: str | None = None, limit: int = Query(100, ge=1, le=200), user: dict = Depends(get_current_user)):
     """
     Returns 2026/2027 season transfers from the empirical test set (transfers_2026_2027_test_set.csv),
     including marquee future transfers like Yan Diomandé (RB Leipzig -> Real Madrid).
@@ -399,7 +399,7 @@ def get_test_set_transfers(search: str | None = None, limit: int = 100):
 
 
 @app.get("/predictions/history")
-def prediction_history(limit: int = 10, db: Session = Depends(get_db)):
+def prediction_history(limit: int = Query(10, ge=1, le=200), db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
     """Fetches recent transfer prediction audits from the database."""
     try:
         from db.models import TransferPrediction, Player, League
@@ -407,13 +407,17 @@ def prediction_history(limit: int = 10, db: Session = Depends(get_db)):
             db.query(TransferPrediction, Player, League)
             .join(Player, TransferPrediction.player_id == Player.player_id)
             .join(League, TransferPrediction.target_league_id == League.league_id)
-            .order_by(TransferPrediction.created_at.desc())
+            .filter(TransferPrediction.club_id == user["club_id"])
+            .order_by(TransferPrediction.created_at.desc(), TransferPrediction.prediction_id.desc())
             .limit(limit)
             .all()
         )
         return [
             {
                 "prediction_id": r.TransferPrediction.prediction_id,
+                "forecast": saved_forecast(r.TransferPrediction.prediction_payload),
+                "model_release_id": r.TransferPrediction.model_release_id,
+                "source_season": r.TransferPrediction.source_season,
                 "player": r.Player.player_name,
                 "target_league": r.League.league_name,
                 "projected_goals_p90": r.TransferPrediction.projected_goals_p90,
@@ -428,5 +432,16 @@ def prediction_history(limit: int = 10, db: Session = Depends(get_db)):
             for r in records
         ]
     except Exception:
-        return []
+        logging.exception("Prediction history unavailable")
+        raise HTTPException(status_code=503, detail="Prediction history unavailable")
+
+
+def saved_forecast(payload):
+    """Return only the public prediction contract. Legacy audits can lack a snapshot."""
+    if not payload:
+        return None
+    try:
+        return PredictResponse.model_validate_json(payload)
+    except ValueError:
+        return None
 
