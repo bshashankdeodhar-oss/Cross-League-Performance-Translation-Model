@@ -57,7 +57,7 @@ class SecurityBoundary:
                            (b'referrer-policy',b'no-referrer'),
                            (b'permissions-policy',b'camera=(), microphone=(), geolocation=()'),
                            (b'cache-control',b'no-store'),
-                           (b'content-security-policy', b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://a.espncdn.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")]
+                           (b'content-security-policy', b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")]
                 if self.production:
                     values.append((b'strict-transport-security',b'max-age=86400'))
                 message = {**message, 'headers':values}

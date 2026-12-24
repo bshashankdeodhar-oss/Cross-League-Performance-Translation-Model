@@ -20,7 +20,7 @@ export const getAccessToken = () => {
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 60000,
   demoAutoLogin: import.meta.env?.VITE_ENABLE_DEMO_LOGIN === 'true',
 });
 
@@ -80,11 +80,12 @@ export const fetchTeams = async (league = '') => {
   return response.data;
 };
 
-export const searchPlayers = async (query = '', league = '', limit = 15) => {
+export const searchPlayers = async (query = '', league = '', limit = 15, leaders = false) => {
   const params = new URLSearchParams();
   if (query) params.append('search', query);
   if (league) params.append('league', league);
   if (limit) params.append('limit', limit);
+  if (leaders) params.append('leaders', 'true');
 
   const response = await apiClient.get(`/players?${params.toString()}`);
   return response.data;
@@ -121,7 +122,8 @@ export const fetchTestTransfers = async (limit = 100, search = '') => {
 
 
 apiClient.interceptors.response.use((response) => response, (error) => {
-  if (error.response?.status === 401 && error.config?.url !== '/auth/login') {
+  if (error.response?.status === 401 && error.config?.url !== '/auth/login' &&
+      error.config?.headers?.Authorization === `Bearer ${inMemoryToken}`) {
     setAccessToken(null);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('clptm-session-expired'));
   }

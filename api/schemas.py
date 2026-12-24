@@ -47,6 +47,9 @@ class PredictResponse(BaseModel):
     tactical_fit: Optional[dict] = None
     model_release_id: Optional[str] = None
     source_season: Optional[str] = None
+    source_minutes: Optional[int] = None
+    source_metrics: dict[str, Optional[float]] = Field(default_factory=dict)
+    position: Optional[str] = None
     player_url: Optional[str] = None
     validation_scope: Optional[str] = None
     supported_targets: list[str] = []
@@ -69,13 +72,19 @@ class UserLogin(BaseModel):
     password: str
 
 
-class PlayerSummary(BaseModel):
-    player: str
+class SeasonProfile(BaseModel):
+    season: str
     team: str
-    league: str
     position: Optional[str] = None
     age: Optional[float] = None
     goals_p90: Optional[float] = None
     assists_p90: Optional[float] = None
     xg_p90: Optional[float] = None
+    prog_passes_p90: Optional[float] = None
     minutes: Optional[float] = None
+
+
+class PlayerSummary(SeasonProfile):
+    player: str
+    league: str
+    seasons: list[SeasonProfile]

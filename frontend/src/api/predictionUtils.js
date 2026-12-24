@@ -1,5 +1,9 @@
 import { TEAM_LEAGUE_MAP } from '../data/teamCrestMap.js';
 
+export function seasonName(season) {
+  return season ? season.slice(0, 4) + '/' + season.slice(-2) : '—';
+}
+
 // Offline club choices use the bundled dataset mapping; strength is unknown.
 export const getOfflineTeams = (league) => Object.entries(TEAM_LEAGUE_MAP)
   .filter(([, teamLeague]) => teamLeague === league)

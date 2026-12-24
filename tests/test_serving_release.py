@@ -12,7 +12,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from src.utils import load_config, PROJECT_ROOT
-from src.models.release import promote, load_active, qualify, predict_frame, predict_player
+from src.models.release import (promote, load_active, qualify, predict_frame, predict_player,
+                                eligible_profiles, predict_from_bundle)
 from src.models.evaluate import prepare_transfers, chronological_split
 from api.main import app
 from api.auth import hash_password
@@ -81,6 +82,45 @@ def test_primary_gate_cannot_be_bypassed():
     result['candidate']['mae'] = .01
     result['n'] = 1
     with pytest.raises(ValueError): qualify({'goals_p90':result})
+
+
+def test_selection_keeps_minimum_and_excludes_split_spells(promoted):
+    bundle = load_active(promoted[0])
+    template = bundle['profiles'].query("player == 'Erling Haaland'").iloc[0].to_dict()
+    rows = [{**template, 'league':'Premier League', 'season':year, 'minutes':minutes, 'team':team}
+            for year, minutes, team in [('2020-2021', 1700, 'Club A'), ('2021-2022', 600, 'Club B'),
+                                        ('2022-2023', 1500, 'Club B'), ('2022-2023', 10, 'Club C'),
+                                        ('2023-2024', 599, 'Club C'), ('2024-2025', np.nan, 'Club C')]]
+    bundle['profiles'] = pd.DataFrame(rows)
+    def run(season=None):
+        return predict_from_bundle(bundle, 'Erling Haaland', 'Premier League', 'La Liga', source_season=season)
+    assert run()['source_season'] == '2021-2022'
+    assert run()['source_minutes'] == 600
+    assert run('2020-2021')['source_team'] == 'Club A'
+    with pytest.raises(ValueError, match='multiple team'): run('2022-2023')
+    with pytest.raises(ValueError, match='600'): run('2023-2024')
+    with pytest.raises(ValueError, match='600'): run('2024-2025')
+    bundle['profiles'] = pd.DataFrame(rows[-2:])
+    with pytest.raises(ValueError, match='600'): run()
+
+
+def test_every_eligible_profile_has_reference_and_finite_cross_league_rates(promoted):
+    from src.models.evaluate import NUMERIC, parse_ages
+    from src.utils import resolve_path
+    cfg, _ = promoted
+    bundle = load_active(cfg)
+    profiles = eligible_profiles(bundle['profiles'])
+    ref = pd.read_csv(resolve_path(cfg, 'processed_data', 'feature_dataset.csv'), usecols=['player','league'])
+    assert set(zip(profiles.player, profiles.league)) <= set(zip(ref.player, ref.league))
+    assert len(profiles) > 14000
+    assert not profiles.duplicated(['player', 'league', 'season']).any()
+    assert profiles.minutes.ge(600).all()
+    features = profiles.rename(columns={k.removesuffix('_src'): k for k in NUMERIC+['league_src']})
+    features['age_src'] = parse_ages(features.age_src)
+    for destination in bundle['league_strength']:
+        frame = features[features.league_src != destination].assign(league_tgt=destination)
+        for output in predict_frame(bundle, frame).values():
+            assert len(output) == len(frame) and np.isfinite(output).all() and (output >= 0).all()
 
 
 def test_no_release_or_corrupt_release_never_uses_legacy(promoted, tmp_path):

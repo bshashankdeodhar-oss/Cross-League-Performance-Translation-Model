@@ -15,13 +15,23 @@ from src.models.evaluate import (TARGETS, NUMERIC, CATEGORICAL, build_model,
 from src.utils import PROJECT_ROOT, load_config, resolve_path
 
 PRIMARY = 'goals_p90'
+MIN_SOURCE_MINUTES = 600
 POLICY = {'min_test_pairs': 100, 'min_train_pairs': 50,
           'primary_min_mae_improvement': .05, 'target_min_mae_improvement': 0.0}
 
 
 def implementation_fingerprint():
     paths = [Path(__file__), Path(__file__).with_name('evaluate.py')]
-    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+    # Git can check these sources out with CRLF on Windows and LF on Linux.
+    return {path.name: hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest() for path in paths}
+
+
+def eligible_profiles(profiles):
+    """Use whole seasons only. Resolve ambiguity before discarding short spells."""
+    names = profiles.player.str.strip().str.casefold()
+    unique_identity = profiles.groupby(names).player_url.transform('nunique') == 1
+    unique_team = profiles.groupby([names, 'league', 'season']).player.transform('size') == 1
+    return profiles[unique_identity & unique_team & profiles.minutes.ge(MIN_SOURCE_MINUTES)]
 
 
 def predict_frame(bundle, frame):
@@ -212,16 +222,20 @@ def predict_from_bundle(bundle, player_name, source_league, target_league, targe
         rows = rows[rows.season == source_season]
     if rows.empty:
         raise ValueError('No player profile matches the requested source league/season')
-    latest = rows.season.max()
-    rows = rows[rows.season == latest]
+    # Never substitute another year for an explicit request, including in evaluation.
+    eligible = eligible_profiles(rows)
+    if eligible.empty:
+        if rows.duplicated(['league', 'season']).any():
+            raise ValueError('Ambiguous player-season profile; multiple team records require review')
+        raise ValueError(f'No matching season has at least {MIN_SOURCE_MINUTES} minutes. Choose another season or league.')
+    latest = eligible.season.max()
+    rows = eligible[eligible.season == latest]
     if len(rows) != 1:
-        raise ValueError('Ambiguous player-season profile; multiple team records require review')
+        raise ValueError('Multiple source leagues match this season. Select a source league.')
     row = rows.iloc[0]
     source = row.league
     if source == target:
         raise ValueError('This release supports cross-league forecasts only')
-    if pd.isna(row.minutes) or float(row.minutes) < 600:
-        raise ValueError('Source profile has fewer than 600 minutes; outside pilot support')
     team = None
     if target_team:
         teams = profiles[profiles.league == target].team.dropna().unique()
@@ -240,7 +254,9 @@ def predict_from_bundle(bundle, player_name, source_league, target_league, targe
     forecast = predict_frame(bundle, frame)
     result = {f'projected_{key}': None for key in TARGETS}
     result.update({f'projected_{key}': float(value[0]) for key, value in forecast.items()})
+    observed = {key: float(row[key]) if pd.notna(row[key]) else None for key in forecast}
     return {**result, 'player': row.player, 'player_url': row.player_url, 'source_league': source,
+            'source_minutes': int(row.minutes), 'source_metrics': observed,
             'source_team': row.team, 'source_season': row.season, 'target_league': target, 'target_team': team,
             'source_lsc': strengths[source], 'target_lsc': strengths[target],
             'target_team_strength_ratio': None, 'position': row.position,

@@ -150,32 +150,26 @@ def list_teams(
 @app.get("/players", response_model=list[PlayerSummary])
 def list_players(
     league: str | None = None,
-    search: str | None = None,
+    search: str | None = Query(None, max_length=255),
+    leaders: bool = False,
     limit: int = Query(50, ge=1, le=200),
     user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Player)
-    if league:
-        query = query.filter(Player.league == league)
-    if search:
-        query = query.filter(Player.player.ilike(f"%{search}%"))
-
-    players = query.limit(limit).all()
-    return [
-        PlayerSummary(
-            player=p.player,
-            team=p.team,
-            league=p.league,
-            position=p.position,
-            age=p.age,
-            goals_p90=round(p.stats.goals_p90, 3) if p.stats and p.stats.goals_p90 is not None else None,
-            assists_p90=round(p.stats.assists_p90, 3) if p.stats and p.stats.assists_p90 is not None else None,
-            xg_p90=round(p.stats.xg_p90, 3) if p.stats and p.stats.xg_p90 is not None else None,
-            minutes=p.stats.minutes if p.stats else None,
-        )
-        for p in players
-    ]
+    from api.catalog import search_profiles
+    from db.models import League
+    try:
+        results = search_profiles(_cfg, search, league, limit, leaders)
+    except FileNotFoundError:
+        raise HTTPException(status_code=503, detail="Player profiles are unavailable")
+    if not results:
+        return []
+    # Only offer profiles with a unique reference for the mandatory audit.
+    from collections import Counter
+    keys = Counter(db.query(Player.player_name, League.league_name)
+                   .join(League, Player.league_id == League.league_id)
+                   .filter(Player.player_name.in_([r["player"] for r in results])).all())
+    return [r for r in results if keys[(r["player"], r["league"])] == 1]
 
 
 # ── Prediction ────────────────────────────────────────────────────────────
@@ -414,13 +408,14 @@ def prediction_history(limit: int = Query(10, ge=1, le=200), db: Session = Depen
             .join(Player, TransferPrediction.player_id == Player.player_id)
             .join(League, TransferPrediction.target_league_id == League.league_id)
             .filter(TransferPrediction.club_id == user["club_id"])
-            .order_by(TransferPrediction.created_at.desc())
+            .order_by(TransferPrediction.created_at.desc(), TransferPrediction.prediction_id.desc())
             .limit(limit)
             .all()
         )
         return [
             {
                 "prediction_id": r.TransferPrediction.prediction_id,
+                "forecast": saved_forecast(r.TransferPrediction.prediction_payload),
                 "model_release_id": r.TransferPrediction.model_release_id,
                 "source_season": r.TransferPrediction.source_season,
                 "player": r.Player.player_name,
@@ -439,4 +434,14 @@ def prediction_history(limit: int = Query(10, ge=1, le=200), db: Session = Depen
     except Exception:
         logging.exception("Prediction history unavailable")
         raise HTTPException(status_code=503, detail="Prediction history unavailable")
+
+
+def saved_forecast(payload):
+    """Return only the public prediction contract. Legacy audits can lack a snapshot."""
+    if not payload:
+        return None
+    try:
+        return PredictResponse.model_validate_json(payload)
+    except ValueError:
+        return None
 

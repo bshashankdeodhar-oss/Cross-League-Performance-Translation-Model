@@ -75,7 +75,8 @@ def load_dataset_to_db():
         print(f"Seeded {len(league_id_map)} leagues.")
 
         # ── 2. Seed Teams ────────────────────────────────────────────────────
-        team_id_map = {}
+        # Batch inserts/reads to avoid thousands of round trips to a managed DB.
+        teams = {(t.team_name, t.league_id): t for t in session.query(Team)}
         team_groups = (
             df_raw.groupby(["team", "league"])["team_strength_ratio"]
             .mean()
@@ -89,10 +90,7 @@ def load_dataset_to_db():
                 continue
             str_ratio = float(row["team_strength_ratio"]) if pd.notna(row["team_strength_ratio"]) else 1.0
 
-            existing = session.query(Team).filter(
-                Team.team_name == tm_name,
-                Team.league_id == lg_id,
-            ).first()
+            existing = teams.get((tm_name, lg_id))
             if not existing:
                 existing = Team(
                     team_name=tm_name,
@@ -100,10 +98,11 @@ def load_dataset_to_db():
                     team_strength_ratio=str_ratio,
                 )
                 session.add(existing)
-                session.flush()
+                teams[(tm_name, lg_id)] = existing
             else:
                 existing.team_strength_ratio = str_ratio
-            team_id_map[(tm_name, lg_id)] = existing.team_id
+        session.flush()
+        team_id_map = {key: t.team_id for key, t in teams.items()}
         print(f"Seeded {len(team_id_map)} teams.")
 
         # ── 3. Seed Users ────────────────────────────────────────────────────
@@ -129,9 +128,9 @@ def load_dataset_to_db():
         print(f"Demo accounts enabled: {bool(default_users)}")
 
         # ── 4. Seed Players, Stats, and Style Profiles ────────────────────────
-        players_to_insert = []
-        stats_to_insert = []
-        profiles_to_insert = []
+        players = {(p.player_name, p.league_id): p for p in session.query(Player)}
+        stats_ids = set(session.scalars(session.query(PlayerStats.player_id).statement))
+        style_ids = set(session.scalars(session.query(PlayerStyleProfile.player_id).statement))
 
         for _, r in df.iterrows():
             lg_id = league_id_map.get(r["league"])
@@ -139,10 +138,7 @@ def load_dataset_to_db():
                 continue
             tm_id = team_id_map.get((r["team"], lg_id))
 
-            p = session.query(Player).filter(
-                Player.player_name == r["player"],
-                Player.league_id == lg_id,
-            ).first()
+            p = players.get((r["player"], lg_id))
 
             age_val = float(r["age"]) if pd.notna(r.get("age")) else None
             mins_val = float(r["minutes"]) if pd.notna(r.get("minutes")) else 0.0
@@ -160,7 +156,6 @@ def load_dataset_to_db():
                     minutes=mins_val,
                 )
                 session.add(p)
-                session.flush()
             else:
                 p.age = age_val
                 p.minutes = mins_val
@@ -169,10 +164,9 @@ def load_dataset_to_db():
                 p.position = str(r.get("position", ""))
 
             # Stats
-            ps = session.query(PlayerStats).filter(PlayerStats.player_id == p.player_id).first()
-            if not ps:
+            if p.player_id not in stats_ids:
                 ps = PlayerStats(
-                    player_id=p.player_id,
+                    player_rel=p,
                     minutes=mins_val,
                     goals=float(r.get("goals", 0)),
                     assists=float(r.get("assists", 0)),
@@ -192,10 +186,9 @@ def load_dataset_to_db():
                 session.add(ps)
 
             # Style profile
-            psp = session.query(PlayerStyleProfile).filter(PlayerStyleProfile.player_id == p.player_id).first()
-            if not psp:
+            if p.player_id not in style_ids:
                 psp = PlayerStyleProfile(
-                    player_id=p.player_id,
+                    player_rel=p,
                     age_curve_score=float(r.get("age_curve_score", 0)),
                     play_style_progressive=float(r.get("play_style_progressive", 0)),
                     play_style_direct_carry=float(r.get("play_style_direct_carry", 0)),

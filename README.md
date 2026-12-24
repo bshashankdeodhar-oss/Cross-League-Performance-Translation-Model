@@ -2,7 +2,17 @@
 
 > Pilot hardening: follow [docs/PILOT_READINESS.md](docs/PILOT_READINESS.md) for required secrets, database migrations, club accounts, and evaluation. Historical scores and demo credentials below are archival; they do not describe current authentication defaults. The qualified serving release has a separate retrospective validation manifest and supports only outputs that pass its gates.
 
-Managed hosting preparation: [Render/PostgreSQL deployment guide](deploy/README.md), with an HTTPS provider URL and no customer or custom domain required.
+## Current pilot
+
+Sign in, search for a player or pick a scoring leader, choose a source season and destination league, then run a projection. The single scouting page compares historical and projected rates for goals, assists, expected goals and progressive passes. Open a saved projection to review the original result or print it.
+
+Search and inference use the same frozen season data. The latest eligible season is 2024/25. The partial 2025/26 snapshot contains no profiles with 600 minutes. Club names label scenarios and do not affect the estimates.
+
+See [local setup and model evidence](docs/PILOT_READINESS.md), [Azure for Students with Neon](deploy/azure/README.md) or [Render deployment](deploy/README.md).
+
+## Original research notes
+
+The descriptions below document earlier experiments. The current pilot excludes experimental risk, team effects and tactical scores.
 
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com/)

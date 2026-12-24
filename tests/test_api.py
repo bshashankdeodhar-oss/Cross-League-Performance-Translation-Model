@@ -133,6 +133,37 @@ def test_list_players_search_name():
     assert "Wirtz" in players[0]["player"]
 
 
+@pytest.mark.parametrize("name, league, minutes", [
+    ("Haaland", "Premier League", 2736), ("mbappe", "La Liga", 2907),
+    ("Mohamed Salah", "Premier League", 3371), ("Saka", "Premier League", 1729),
+    ("Cole Palmer", "Premier League", 3191),
+])
+def test_search_and_prediction_share_the_same_qualified_season(name, league, minutes):
+    from api.auth import create_access_token
+    headers = {"Authorization": "Bearer " + create_access_token("viewer", "viewer")}
+    searched = client.get("/players", params={"search": name, "league": league}, headers=headers)
+    assert searched.status_code == 200
+    player = searched.json()[0]
+    assert (player["season"], player["minutes"]) == ("2024-2025", minutes)
+    assert all(row["minutes"] >= 600 for row in player["seasons"])
+    if name == "Cole Palmer":
+        assert "2023-2024" not in [row["season"] for row in player["seasons"]]
+    payload = {"player": player["player"], "source_league": league, "target_league": "Serie A"}
+    response = client.post("/predict", json=payload, headers=headers)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["source_minutes"] == minutes
+    assert result["source_season"] == player["season"]
+    assert result["source_team"] == player["team"]
+    assert result["source_metrics"]["goals_p90"] == player["goals_p90"]
+    history = client.get("/predictions/history", headers=headers).json()
+    assert history[0]["forecast"] == result
+    payload["source_season"] = "2025-2026"
+    rejected = client.post("/predict", json=payload, headers=headers)
+    assert rejected.status_code == 400 and "600" in rejected.json()["detail"]
+    assert client.get("/predictions/history", headers=headers).json()[0] == history[0]
+
+
 def test_get_teams():
     login_resp = client.post(
         "/auth/login",

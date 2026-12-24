@@ -121,8 +121,8 @@
     "numpy": "2.4.2"
   },
   "implementation_sha256": {
-    "release.py": "d6aeb53af380e2f3fc226000b92cfce69acfd332ef4fb74eba235bce94568d65",
-    "evaluate.py": "93ae851cc678ea1fe4fe50a47f22bdd4f22302227dfcd29c8bff18f1b5382083"
+    "release.py": "7648f54256e75a3f3cbcc6fcfc1d5070320d9ee2b08ab3aef55c3035fd97a601",
+    "evaluate.py": "a28768647173932719f1ba4281fc933a6007ebad38ec28515d57b51868598095"
   },
   "limitations": [
     "Previously inspected evaluation window; not prospective validation.",
@@ -130,7 +130,7 @@
     "Source dataset may omit low-minute failures; season dates approximate information availability.",
     "Aggregate qualification does not establish reliability for individual roles or league pairs."
   ],
-  "created_at": "2026-12-22T09:40:46.848542+00:00",
+  "created_at": "2026-12-24T07:00:15.144141+00:00",
   "serialized_artifact_metrics": {
     "goals_p90": {
       "mae": 0.09316825111975613,
@@ -212,13 +212,13 @@
     }
   },
   "source_profile_rejection_reasons": {
-    "Source profile has fewer than 600 minutes; outside pilot support": 9,
+    "No matching season has at least 600 minutes. Choose another season or league.": 9,
     "Ambiguous player-season profile; multiple team records require review": 4,
     "Ambiguous player identity; cannot select a profile safely": 2
   },
   "serving_adapter_parity_cases": 122,
   "serving_adapter_rejected_cases": 15,
   "serialization_parity": true,
-  "artifact_sha256": "d927e96e89488ac79044013f100d9c87630c14fb3c3253092e035f8f501afc50",
-  "release_id": "transfer-b97a2f67c51e4cbd8ea9e31080eb9be0"
+  "artifact_sha256": "e53f8c724dcce269fb6972e05e2296323febbfd29672c0f93cbe2a4091fea2ef",
+  "release_id": "transfer-b82f6bc9c7204783902e260fa6139b77"
 }

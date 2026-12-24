@@ -1,0 +1,3 @@
+# The serving pointer verifies the exact bytes of these files on every platform.
+models/releases/**/validation.json -text whitespace=cr-at-eol
+models/releases/**/bundle.joblib binary

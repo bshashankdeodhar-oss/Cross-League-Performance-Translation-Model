@@ -38,13 +38,19 @@ def main():
             response = client.post('/api/auth/login', data={'username':name,'password':password})
             check(response.status_code == 200, 'Named login failed')
             headers.append({'Authorization':'Bearer '+response.json()['access_token']})
-        payload = {'player':'Florian Wirtz','source_league':'Bundesliga','target_league':'Premier League',
-                   'target_team':'Manchester City','source_season':'2023-2024'}
+        profiles = client.get('/api/players?search=Haaland', headers=headers[0]).json()
+        check(profiles[0]['minutes'] == 2736 and profiles[0]['season'] == '2024-2025', 'Unusable source season')
+        payload = {'player':profiles[0]['player'],'source_league':profiles[0]['league'],'target_league':'La Liga',
+                   'target_team':'Real Madrid'}
         response = client.post('/api/predict', json=payload, headers=headers[0])
         check(response.status_code == 200, 'Real model prediction failed')
         check(response.json()['model_release_id'], 'Missing model provenance')
+        check(response.json()['source_season'] == profiles[0]['season'], 'Search and inference disagree')
+        rejected = client.post('/api/predict', json={**payload,'source_season':'2025-2026'}, headers=headers[0])
+        check(rejected.status_code == 400, 'Explicit short season silently substituted')
         history = client.get('/api/predictions/history',headers=headers[0]).json()
         check(len(history) == 1, 'Audit history was not persisted')
+        check(history[0]['forecast'] == response.json(), 'Saved report differs')
         check(client.get('/api/predictions/history',headers=headers[1]).json() == [], 'Cross-club data leak')
         check(client.get('/').status_code == 200, 'Static UI missing')
         check(client.get('/api/not-a-route').status_code == 404, 'Unknown API path became HTML')

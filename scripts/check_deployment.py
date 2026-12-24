@@ -48,11 +48,14 @@ def main():
     status, auth, _ = request('/api/auth/login', {'username':args.username,'password':password}, form=True)
     require(status == 200,'Login failed')
     token=auth['access_token']
-    status, prediction, _ = request('/api/predict', {'player':'Florian Wirtz','source_league':'Bundesliga',
-        'target_league':'Premier League','target_team':'Manchester City','source_season':'2023-2024'}, token)
+    status, profiles, _ = request('/api/players?search=Haaland',token=token)
+    require(status == 200 and profiles and profiles[0]['minutes'] >= 600,'Player search failed')
+    status, prediction, _ = request('/api/predict', {'player':profiles[0]['player'],'source_league':profiles[0]['league'],
+        'target_league':'La Liga','target_team':'Real Madrid'}, token)
     require(status == 200 and prediction.get('model_release_id'),'Qualified prediction failed')
+    require(prediction['source_season'] == profiles[0]['season'],'Inconsistent source season')
     status, history, _ = request('/api/predictions/history',token=token)
-    require(status == 200 and any(row['model_release_id'] == prediction['model_release_id'] for row in history),'Audit missing')
+    require(status == 200 and any(row.get('forecast') == prediction for row in history),'Audit missing')
     status, _, headers = request('/')
     require(status == 200 and headers.get('Strict-Transport-Security'),'UI or HTTPS security headers missing')
     print('HTTPS certificate, readiness, named login, real forecast, audit history, and security headers passed.')

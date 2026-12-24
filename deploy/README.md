@@ -1,6 +1,6 @@
 # Managed deployment: reusable, sign-in protected pilot
 
-This package targets Render managed web hosting and managed PostgreSQL, without requiring a customer or custom domain. The Docker image is portable to another managed container host. No cloud resources have been created, and no local pilot data or credentials are exported.
+For the student deployment, see [Azure Container Apps with Neon](azure/README.md). This alternative guide describes Render with managed PostgreSQL and a provider domain. The Docker image is portable and excludes local pilot data and credentials.
 
 ## Prepared topology
 
